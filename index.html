@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calm Route</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* Layout: control column on the left (stacks under the map on phones); map fills the rest. */
+:root {
+  --bg: #f4f6f4; --panel: #ffffff; --fg: #17201b; --muted: #5b6a61; --line: #d9e0db;
+  --accent: #17603e;        /* guide-sign green */
+  --accent-ink: #ffffff;
+  --switch: #b7790f;        /* highway <-> surface switch */
+  --merge: #c0392b;         /* uncontrolled merge */
+  --alt: #7d8b83;
+  --font-display: "Overpass", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Overpass", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "Overpass Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101512; --panel: #171e1a; --fg: #e4ebe6; --muted: #93a39a; --line: #2a352f;
+    --accent: #3fae78; --accent-ink: #08130d; --switch: #e3a63a; --merge: #ef6b5b; --alt: #6f7e76;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101512; --panel: #171e1a; --fg: #e4ebe6; --muted: #93a39a; --line: #2a352f;
+  --accent: #3fae78; --accent-ink: #08130d; --switch: #e3a63a; --merge: #ef6b5b; --alt: #6f7e76;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-body); }
+.app { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; height: 100%; }
+#map { height: 100%; min-height: 320px; background: var(--bg); }
+aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+  padding-block: 20px 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px;
+  display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 45vh auto; height: auto; }
+  #map { grid-row: 1; }
+  aside { grid-row: 2; border-right: 0; padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+}
+h1 { font: 800 1.45rem/1.1 var(--font-display); margin: 0; letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; }
+.shield { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); font-size: 0.9rem; }
+.tagline { margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; text-wrap: balance; }
+form { display: grid; gap: 8px; }
+label.f { display: grid; gap: 3px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+input[type=text], input[type=number] { font: inherit; font-size: 0.95rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0; }
+input:focus-visible, button:focus-visible, summary:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+button { font: 600 0.92rem var(--font-body); border-radius: 6px; padding: 9px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); flex: 1; }
+button:disabled { opacity: 0.55; cursor: progress; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 0; }
+.status { font-size: 0.85rem; color: var(--muted); min-height: 1.2em; margin: 0; }
+.status.err { color: var(--merge); }
+
+.verdict { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 6px; }
+.verdict .k { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; color: var(--muted); }
+.verdict .v { font: 800 1.1rem/1.25 var(--font-display); text-wrap: balance; }
+.verdict ul { margin: 0; padding-left: 18px; font-size: 0.88rem; }
+
+.cards { display: grid; gap: 8px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; display: grid; gap: 8px; background: var(--panel); }
+.card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.card .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.card .time { font: 800 1.25rem var(--font-display); font-variant-numeric: tabular-nums; }
+.card .dist { color: var(--muted); font-family: var(--font-data); font-size: 0.85rem; }
+.chip { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 800; padding: 2px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.chip.rec { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.metrics div { display: grid; }
+.metrics b { font-size: 1rem; }
+.metrics span { font-family: var(--font-body); font-size: 0.68rem; color: var(--muted); line-height: 1.2; }
+.metrics .over b { color: var(--merge); }
+
+details { border-top: 1px solid var(--line); padding-top: 12px; }
+summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
+.settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
+
+ol.steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 0; }
+ol.steps li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+ol.steps .d { font-family: var(--font-data); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+ol.steps .tags { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+.t { font-size: 0.7rem; font-weight: 600; padding: 1px 6px; border-radius: 4px; border: 1px solid currentColor; }
+.t.merge { color: var(--merge); } .t.switch { color: var(--switch); } .t.ctl { color: var(--muted); }
+.foot { font-size: 0.74rem; color: var(--muted); margin: 0; }
+.leaflet-container { font-family: var(--font-body); }
+.dark-tiles .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1><span class="shield" aria-hidden="true">↱</span>Calm Route</h1>
+      <p class="tagline">Fewer turns, fewer highway hops, fewer merges without a light. Speed wins only when it saves real time.</p>
+    </header>
+
+    <form id="form">
+      <label class="f" for="from">From<input id="from" type="text" value="Ferry Building, San Francisco" autocomplete="off"></label>
+      <label class="f" for="to">To<input id="to" type="text" value="Lake Merritt, Oakland" autocomplete="off"></label>
+      <div class="row">
+        <button class="primary" id="go" type="submit">Find calm route</button>
+        <button type="button" id="pick" title="Click the map twice: start, then destination">Pick on map</button>
+      </div>
+      <p class="status" id="status" role="status"></p>
+    </form>
+
+    <section class="verdict" id="verdict" hidden>
+      <span class="k" id="verdictKey">Recommendation</span>
+      <span class="v" id="verdictText"></span>
+      <ul id="verdictReasons"></ul>
+    </section>
+
+    <section>
+      <div class="cards" id="cards"></div>
+      <div class="legend" style="margin-top:10px">
+        <span><i class="dot" style="background:var(--merge)"></i>Uncontrolled merge</span>
+        <span><i class="dot" style="background:var(--switch)"></i>Highway/street switch</span>
+      </div>
+    </section>
+
+    <details id="dirWrap" open>
+      <summary>Directions for the selected route</summary>
+      <ol class="steps" id="steps"></ol>
+    </details>
+
+    <details>
+      <summary>Decision rule settings</summary>
+      <div class="settings">
+        <label class="f" for="minSaved">Min. minutes saved<input id="minSaved" type="number" min="0" step="1" value="10"></label>
+        <label class="f" for="maxTpm">Max. turns per mile<input id="maxTpm" type="number" min="0" step="0.1" value="1"></label>
+        <label class="f" for="wTurn">Weight: turn<input id="wTurn" type="number" min="0" step="0.5" value="1"></label>
+        <label class="f" for="wSwitch">Weight: road switch<input id="wSwitch" type="number" min="0" step="0.5" value="2"></label>
+        <label class="f" for="wMerge">Weight: merge<input id="wMerge" type="number" min="0" step="0.5" value="3"></label>
+      </div>
+      <p class="hint" style="margin-top:8px">The less complex route is picked when the fastest saves under the minutes above <em>or</em> has more turns per mile than the limit. Complexity score = turns×weight + switches×weight + merges×weight.</p>
+    </details>
+
+    <p class="foot">Routing: OSRM demo server. Geocoding: Nominatim. Traffic signals and stop signs: OpenStreetMap via Overpass. Map data and tiles © OpenStreetMap contributors.</p>
+  </aside>
+  <div id="map" aria-label="Map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
